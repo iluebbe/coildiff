@@ -1,0 +1,252 @@
+-- Why the rows are right: from where so many changes are enough, with so many of them insertions.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.coildiff.crate.proofs.DistanceLaws use close, diagonal, parts
+from Rattle.coildiff.specs.Rows use
+    EndsInserts, EndsRemovals, IsPlace, Reaches, Starts, between, last, least
+from native.Bool use ltb
+from native.List use drop, get_elem?, length, length-drop
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub split : (a b : ℕ) → (a < b) ⊎ (b ≤ a)
+split zero zero = inr omega
+split zero (suc b) = inl omega
+split (suc a) zero = inr omega
+split (suc a) (suc b) = elim (split a b) [ inl less ↦ inl omega | inr more ↦ inr omega ]
+
+mod _ {A : Type 0} where
+  pub drop-some : (list : List A) (i : ℕ)
+      → i < length list
+      → (x : A) × (get_elem? list i ≡ some x) × (drop i list ≡ x ∷ drop (suc i) list)
+  drop-some [] i inside = absurd omega
+  drop-some (x ∷ list) zero inside = (x, refl, refl)
+  drop-some (x ∷ list) (suc i) inside = drop-some list i omega
+
+  last-some : (list : List A) (a : ℕ)
+      → a < length list
+      → (x : A) × (get_elem? list (length list - 1 - a) ≡ some x)
+        × (last (suc a) list ≡ x ∷ last a list)
+  last-some list a inside =
+      let (x, is, rest) = drop-some list (length list - 1 - a) omega in
+      let here : length list - suc a ≡ length list - 1 - a = omega in
+      let next : suc (length list - 1 - a) ≡ length list - a = omega in
+      (x, is, ap (λ i. drop i list) here ∙ rest ∙ ap (λ i. x ∷ drop i list) next)
+
+  length-last : (list : List A) (a : ℕ) → a ≤ length list → length (last a list) ≡ a
+  length-last list a inside = omega only (length-drop (length list - a) list, inside)
+
+  mod _ (eq : A → A → Bool) (old new : List A) where
+    D : ℕ → ℕ → ℕ
+    D = between eq old new
+
+    pub less-old :
+        (a b : ℕ) → a < length old → between eq old new a b ≤ suc (between eq old new (suc a) b)
+    less-old a b inside =
+        let (x, _, is) = last-some old a inside in
+        grind only ((close eq (last a old) (last b new)).3 x, is)
+
+    pub more-old :
+        (a b : ℕ) → a < length old → between eq old new (suc a) b ≤ suc (between eq old new a b)
+    more-old a b inside =
+        let (x, _, is) = last-some old a inside in
+        grind only ((close eq (last a old) (last b new)).1 x, is)
+
+    pub less-new :
+        (a b : ℕ) → b < length new → between eq old new a b ≤ suc (between eq old new a (suc b))
+    less-new a b inside =
+        let (y, _, is) = last-some new b inside in
+        grind only ((close eq (last a old) (last b new)).2 y, is)
+
+    pub more-new :
+        (a b : ℕ) → b < length new → between eq old new a (suc b) ≤ suc (between eq old new a b)
+    more-new a b inside =
+        let (y, _, is) = last-some new b inside in
+        grind only ((close eq (last a old) (last b new)).0 y, is)
+
+    -- Both lists have one more element, the same or not.
+    pub both : (a b : ℕ)
+        → a < length old
+        → b < length new
+        → (x y : A) × (get_elem? old (length old - 1 - a) ≡ some x)
+          × (get_elem? new (length new - 1 - b) ≡ some y)
+          × (between eq old new (suc a) (suc b)
+              ≡ cond
+                  (eq x y)
+                  (between eq old new a b)
+                  (suc (least (between eq old new a (suc b)) (between eq old new (suc a) b))))
+          × (between eq old new a b ≤ between eq old new (suc a) (suc b))
+    both a b inside-old inside-new =
+        let (x, at-x, is-x) = last-some old a inside-old in
+        let (y, at-y, is-y) = last-some new b inside-new in
+        (x, y, at-x, at-y, grind only (is-x, is-y),
+          grind only (diagonal eq x y (last a old) (last b new), is-x, is-y))
+
+    along : (more a b : ℕ)
+        → a + more ≤ length old
+        → b + more ≤ length new
+        → between eq old new a b ≤ between eq old new (a + more) (b + more)
+    along zero a b _ _ =
+        let end-a : a + 0 ≡ a = omega in let end-b : b + 0 ≡ b = omega in grind only (end-a, end-b)
+    along (suc more) a b in-old in-new =
+        let (_, _, _, _, _, step) = both (a + more) (b + more) omega omega in
+        let end-a : a + suc more ≡ suc (a + more) = omega in
+        let end-b : b + suc more ≡ suc (b + more) = omega in
+        grind only (along more a b omega omega, step, end-a, end-b)
+
+    pub further : (a b c d : ℕ)
+        → a ≤ c
+        → c ≤ length old
+        → d ≤ length new
+        → d + a ≡ c + b
+        → between eq old new a b ≤ between eq old new c d
+    further a b c d before in-old in-new even =
+        let end-old : a + (c - a) ≡ c = omega in
+        let end-new : b + (c - a) ≡ d = omega in
+        grind only (along (c - a) a b omega omega, end-old, end-new)
+
+    -- The changes between are at least the difference of the lengths, and at most their sum.
+    pub enough : (a b : ℕ)
+        → a ≤ length old
+        → b ≤ length new
+        → (a ≤ b + between eq old new a b)
+          × (b ≤ a + between eq old new a b)
+          × (between eq old new a b ≤ a + b)
+    enough a b in-old in-new =
+        let (i, r, sum, few-i, few-r, even) = parts eq (last a old) (last b new) in
+        let long = length-last old a in-old in
+        let wide = length-last new b in-new in (omega, omega, omega)
+
+    pub place-first : (k m : ℕ) → m ≤ length old → k ≤ length new → IsPlace eq old new k m m
+    place-first k m few-m few-k =
+        ((omega, few-m, omega), λ b even. omega only ((enough m b few-m omega).2, even))
+
+    pub no-removal : (k a : ℕ) → EndsRemovals eq old new k 0 a
+    no-removal k a c b past in-old in-new even = omega only ((enough c (suc b) omega omega).1, even)
+
+    pub no-insert : (m a : ℕ) → EndsInserts eq old new 0 m a
+    no-insert m a c b past in-old in-new even = omega only ((enough (suc c) b omega omega).0, even)
+
+    pub removal : (k m r : ℕ)
+        → Reaches eq old new k m r
+        → r < length old
+        → IsPlace eq old new k (suc m) (suc r) × EndsRemovals eq old new k (suc m) (suc r)
+    removal k m r (inside, only) more = (((omega, omega, omega),
+          λ b even.
+            let before = (only r b omega omega omega).1 omega in
+            omega only (before, more-old r b more)),
+        λ c b past in-old in-new even. elim (split (k + m) (between eq old new c (suc b))) [
+          | inl enough-there ↦ omega
+          | inr few ↦ absurd (omega only ((only c (suc b) omega omega omega).0 few, past))
+        ])
+
+    pub removal-end : (k m r : ℕ)
+        → Reaches eq old new k m r
+        → length old ≤ r
+        → suc m ≤ length old
+        → k ≤ length new
+        → IsPlace eq old new k (suc m) r × EndsRemovals eq old new k (suc m) r
+    removal-end k m r (inside, only) end few-m few-k = (((omega, omega, omega),
+          λ b even.
+            let before = (only r (suc b) omega omega omega).1 omega in
+            omega only (before, less-new r b omega)),
+        λ c b past in-old in-new even. absurd omega)
+
+    pub insert-more : (k m r : ℕ)
+        → Reaches eq old new k m r
+        → k + (r - m) < length new
+        → IsPlace eq old new (suc k) m r × EndsInserts eq old new (suc k) m r
+    insert-more k m r (inside, only) more =
+        let at : (k + (r - m)) + m ≡ r + k = omega in
+        (((omega, omega, omega),
+            λ b even.
+              let same : b ≡ suc (k + (r - m)) = omega in
+              let before = (only r (k + (r - m)) omega omega at).1 omega in
+              let here = more-new r (k + (r - m)) more in grind only (before, here, same)),
+          λ c b past in-old in-new even. elim (split (k + m) (between eq old new (suc c) b)) [
+            | inl enough-there ↦ omega
+            | inr few ↦ absurd (omega only ((only (suc c) b omega omega omega).0 few, past))
+          ])
+
+    pub insert-end : (k m r : ℕ)
+        → Reaches eq old new k m r
+        → length new ≤ k + (r - m)
+        → suc k ≤ length new
+        → IsPlace eq old new (suc k) m (r - 1) × EndsInserts eq old new (suc k) m (r - 1)
+    insert-end k m r (inside, only) end few-k =
+        let one : suc (r - 1) ≡ r = omega in
+        (((omega, omega, omega),
+            λ b even.
+              let before = (only r b omega omega omega).1 omega in
+              let here = less-old (r - 1) b omega in grind only (before, here, one)),
+          λ c b past in-old in-new even. absurd omega)
+
+    -- Both ways to start are places, and the further one ends both.
+    pub starts : (k m a c : ℕ)
+        → IsPlace eq old new k m a
+        → EndsRemovals eq old new k m a
+        → IsPlace eq old new k m c
+        → EndsInserts eq old new k m c
+        → Starts eq old new k m (cond (ltb a c) c a)
+    starts k m a c place-a ends-a place-c ends-c = elim (split a c) [
+      | inl less ↦
+          let is : cond (ltb a c) c a ≡ c = grind only less in
+          subst (Starts eq old new k m) (sym is) (place-c, λ d b past. ends-a d b omega, ends-c)
+      | inr more ↦
+          let is : cond (ltb a c) c a ≡ a = grind only more in
+          subst (Starts eq old new k m) (sym is) (place-a, ends-a, λ d b past. ends-c d b omega)
+    ]
+
+    -- An equal element more.
+    pub follow : (k m a b : ℕ) (x y : A)
+        → IsPlace eq old new k m a
+        → a < length old
+        → b < length new
+        → b + m ≡ a + k
+        → get_elem? old (length old - 1 - a) ≡ some x
+        → get_elem? new (length new - 1 - b) ≡ some y
+        → eq x y ≡ true
+        → IsPlace eq old new k m (suc a)
+    follow k m a b x y (inside, few) in-old in-new even at-x at-y same =
+        let (x2, y2, at-x2, at-y2, step, _) = both a b in-old in-new in
+        let here : between eq old new (suc a) (suc b) ≡ between eq old new a b =
+          grind only (at-x, at-x2, at-y, at-y2, step, same) in
+        ((omega, omega, omega),
+          λ d level. let next : d ≡ suc b = omega in grind only (next, here, few b even))
+
+    -- Where no equal element follows, more isn't within reach.
+    pub stuck : (k m s a : ℕ)
+        → Starts eq old new k m s
+        → s ≤ a
+        → IsPlace eq old new k m a
+        → ((b : ℕ) (x y : A)
+            → a < length old
+            → b < length new
+            → b + m ≡ a + k
+            → get_elem? old (length old - 1 - a) ≡ some x
+            → get_elem? new (length new - 1 - b) ≡ some y
+            → eq x y ≡ false)
+        → Reaches eq old new k m a
+    stuck k m s a (_, ends-removals, ends-inserts) after (inside, few) differ = (inside,
+        λ c b in-old in-new even.
+          let there : (a + k - m) + m ≡ a + k = omega in
+          (λ little. elim (split a c) [
+            | inl less ↦
+                let d = a + k - m in
+                let room : d < length new = omega in
+                let (x, y, at-x, at-y, step, _) = both a d omega room in
+                let other = differ d x y omega room there at-x at-y in
+                let high = ends-removals a d after omega room there in
+                let wide = ends-inserts a d after omega room there in
+                let beyond = further (suc a) (suc d) c b less in-old in-new omega in
+                let above : suc (k + m) ≤ between eq old new (suc a) (suc d) =
+                  grind only (step, other, high, wide) in
+                absurd (omega only (above, beyond, little))
+            | inr more ↦ more
+          ],
+            λ before.
+              omega only
+                (further c b a (a + k - m) before omega omega omega, few (a + k - m) there)))

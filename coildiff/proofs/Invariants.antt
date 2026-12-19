@@ -1,0 +1,48 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.coildiff.crate.given use
+    diff-diff-given, diff-next_row-given, diff-reach-given, diff-search-given
+from Rattle.coildiff.specs.Rows use AreRows, IsFound, IsMissing, IsPlace, IsRow, Walks, distance
+from native.List use length
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+abbrev pub diff-diff {𝓁} : (generics : _) → diff-diff-given {𝓁, _} generics
+diff-diff generics = record {
+  loop-i = λ now.
+      Walks generics.T-PartialEq.eq now.old.now now.new.now now.edits now.i now.j now.inserts
+        now.removes;
+  loop-i-measure = λ now. (length now.old - now.i) + (length now.new - now.j);
+}
+
+abbrev pub diff-search {𝓁} : (generics : _) → diff-search-given {𝓁, _} generics
+diff-search generics = record {
+  loop-found = λ now.
+      AreRows generics.T-PartialEq.eq now.old.now now.new.now now.table
+      × (length now.table ≤ distance generics.T-PartialEq.eq now.old.now now.new.now);
+  loop-found-measure = λ now. suc (length now.old + length now.new) - length now.table;
+}
+
+abbrev pub diff-next_row {𝓁} : (generics : _) → diff-next_row-given {𝓁, _} generics
+diff-next_row generics = record {
+  loop-inserts = λ now.
+      (now.inserts ≤ suc (length now.table.now))
+      × IsRow generics.T-PartialEq.eq now.old.now now.new.now (length now.table.now) now.inserts
+          now.row
+      × ((inserts : _)
+          → now.found ≡ some inserts
+          → IsFound generics.T-PartialEq.eq now.old.now now.new.now (length now.table.now) inserts)
+      × (now.found ≡ none
+          → IsMissing generics.T-PartialEq.eq now.old.now now.new.now (length now.table.now)
+              now.inserts);
+  loop-inserts-measure = λ now. suc (length now.table) - now.inserts;
+}
+
+abbrev pub diff-reach {𝓁} : (generics : _) → diff-reach-given {𝓁, _} generics
+diff-reach generics = record {
+  loop-a = λ now.
+      (now.a-initial ≤ now.a)
+      × IsPlace generics.T-PartialEq.eq now.old.now now.new.now now.inserts now.removes now.a;
+  loop-a-measure = λ now. length now.old - now.a;
+}

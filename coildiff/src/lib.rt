@@ -1,0 +1,13 @@
+//! The shortest way to turn one list into another. `specs/` says what each function gives.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod diff;
+mod edit;
+
+pub use diff::diff;
+pub use edit::Edit;
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,12 @@
+//! What can happen to an element.
+
+/// A step through both lists.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Edit {
+    /// The next element is in both.
+    Keep,
+    /// The next element of the old list isn't in the new one.
+    Remove,
+    /// The next element of the new list wasn't in the old one.
+    Insert,
+}

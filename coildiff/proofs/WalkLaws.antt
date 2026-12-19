@@ -1,0 +1,359 @@
+-- Why the walk through both lists makes no change too many, and why the rows tell when all is done.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.coildiff.crate.proofs.DistanceLaws use close, parts
+from Rattle.coildiff.crate.proofs.RowLaws use drop-some, enough, split
+from Rattle.coildiff.specs.Rows use
+    AreRows, Balances, IsFound, IsMissing, IsRow, Reaches, Walks, between, distance, last
+from Rattle.coildiff.specs.Script use Edit, Fits, changes, insert, keep, remove
+from native.List use drop, drop_of_length-le, get_elem?, length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+changes-end : (edits : List Edit) (edit : Edit)
+    → changes (edits ++ [ edit ]) ≡ changes edits + changes [ edit ]
+changes-end [] edit = omega
+changes-end (keep ∷ edits) edit = changes-end edits edit
+changes-end (remove ∷ edits) edit = omega only (changes-end edits edit)
+changes-end (insert ∷ edits) edit = omega only (changes-end edits edit)
+
+mod _ {X : Type 0} where
+  pub append-one :
+      (list : List X) (x : X) (rest : List X) → (list ++ [ x ]) ++ rest ≡ list ++ (x ∷ rest)
+  append-one [] x rest = refl
+  append-one (y ∷ list) x rest = ap (λ more. y ∷ more) (append-one list x rest)
+
+  append-nothing : (list : List X) → list ++ [] ≡ list
+  append-nothing [] = refl
+  append-nothing (y ∷ list) = ap (λ more. y ∷ more) (append-nothing list)
+
+  -- What is in a list after one more: what was there, and the new one at the end.
+  pub pushed : (list : List X) (x y : X) (i : ℕ)
+      → get_elem? (list ++ [ x ]) i ≡ some y
+      → ((i < length list) × (get_elem? list i ≡ some y)) ⊎ ((i ≡ length list) × (x ≡ y))
+  pushed [] x y zero found = inr (refl, grind only found)
+  pushed [] x y (suc i) found = absurd (grind only found)
+  pushed (z ∷ list) x y zero found = inl (omega, found)
+  pushed (z ∷ list) x y (suc i) found = elim (pushed list x y i found) [
+    | inl before ↦ inl (omega only before.0, before.1)
+    | inr new ↦ inr (omega only new.0, new.1)
+  ]
+
+  pub length-end : (list : List X) (x : X) → length (list ++ [ x ]) ≡ suc (length list)
+  length-end [] x = refl
+  length-end (y ∷ list) x = ap suc (length-end list x)
+
+mod _ {A : Type 0} (eq : A → A → Bool) (old new : List A) where
+  -- ---- The rows
+
+  pub no-rows : AreRows eq old new []
+  no-rows total row found = absurd (grind only found)
+
+  pub row-added : (rows : List (List ℕ)) (row : List ℕ)
+      → AreRows eq old new rows
+      → IsRow eq old new (length rows) (suc (length rows)) row
+      → AreRows eq old new (rows ++ [ row ])
+  row-added rows row before is total other found = elim (pushed rows row other total found) [
+    | inl there ↦ before total other there.1
+    | inr here ↦
+        subst (λ it. IsRow eq old new total (suc total) it) here.1
+          (subst (λ n. IsRow eq old new n (suc n) row) (sym here.0) is)
+  ]
+
+  pub no-entries : (total : ℕ) → IsRow eq old new total 0 []
+  no-entries total = (refl, λ inserts removes a _ _ _ found. absurd (grind only found))
+
+  pub entry-added : (total count a : ℕ) (row : List ℕ)
+      → IsRow eq old new total count row
+      → ((removes : ℕ)
+          → count + removes ≡ total
+          → count ≤ length new
+          → removes ≤ length old
+          → Reaches eq old new count removes a)
+      → IsRow eq old new total (suc count) (row ++ [ a ])
+  entry-added total count a row (long, each) this = (length-end row a ∙ ap suc long,
+      λ inserts removes b sum few-i few-r found. elim (pushed row a b inserts found) [
+        | inl there ↦ each inserts removes b sum few-i few-r there.1
+        | inr here ↦
+            let at : count ≡ inserts = omega only (here.0, long) in
+            subst (λ n. Reaches eq old new n removes b) at
+              (subst (λ it. Reaches eq old new count removes it) here.1
+                (this removes (omega only (sum, at)) (omega only (few-i, at)) few-r))
+      ])
+
+  whole : between eq old new (length old) (length new) ≡ distance eq old new
+  whole =
+      let none-old : length old - length old ≡ 0 = omega in
+      let none-new : length new - length new ≡ 0 = omega in
+      ap (λ n. distance eq (drop n old) (last (length new) new)) none-old
+      ∙ ap (λ n. distance eq old (drop n new)) none-new
+
+  pub found-all : (k m a : ℕ)
+      → Reaches eq old new k m a
+      → a ≡ length old
+      → k + (a - m) ≡ length new
+      → IsFound eq old new (k + m) k
+  found-all k m a (inside, only) all-old all-new =
+      let here = (only (length old) (length new) omega omega omega).1 (omega only all-old) in
+      (m, refl, omega, omega only (here, whole))
+
+  pub still-missing : (k m a total : ℕ)
+      → Reaches eq old new k m a
+      → k + m ≡ total
+      → ((a ≡ length old) → (k + (a - m) ≡ length new) → ⊥)
+      → Balances old new k m
+      → total < distance eq old new
+  still-missing k m a total (inside, only) sum differ even =
+      elim (split (k + m) (distance eq old new)) [
+        | inl more ↦ omega only (more, sum)
+        | inr enough-there ↦
+            let all =
+              (only (length old) (length new) omega omega omega).0
+                (omega only (enough-there, whole)) in
+            let end : a ≡ length old = omega only (all, inside.1) in
+            absurd (differ end (omega only (end, even, inside)))
+      ]
+
+  -- With all ways to split so many changes missing, the lists need more.
+  pub all-missing : (total : ℕ)
+      → total ≤ distance eq old new
+      → IsMissing eq old new total (suc total)
+      → suc total ≤ distance eq old new
+  all-missing total least-so missing = elim (split total (distance eq old new)) [
+    | inl more ↦ more
+    | inr enough-there ↦
+        let (i, r, sum, few-i, few-r, even) = parts eq old new in
+        let same : i + r ≡ total = omega only (sum, least-so, enough-there) in
+        missing i r (omega only same) same few-i few-r even
+  ]
+
+  -- ---- The walk
+
+  pub walk-start :
+      (k m : ℕ) → k + m ≡ distance eq old new → Balances old new k m → Walks eq old new [] 0 0 k m
+  walk-start k m sum even =
+      (omega, omega, omega only even, sym sum, omega only sum, λ rest fits. fits)
+
+  -- The walk's places, counted from the ends.
+  from-ends : (i j : ℕ)
+      → i ≤ length old
+      → j ≤ length new
+      → between eq old new (length old - i) (length new - j) ≡ distance eq (drop i old) (drop j new)
+  from-ends i j in-old in-new =
+      let same-old : length old - (length old - i) ≡ i = omega in
+      let same-new : length new - (length new - j) ≡ j = omega in
+      ap (λ n. distance eq (drop n old) (last (length new - j) new)) same-old
+      ∙ ap (λ n. distance eq (drop i old) (drop n new)) same-new
+
+  pub few-left : (edits : List Edit) (i j k m : ℕ)
+      → Walks eq old new edits i j k m
+      → (k ≤ length new - j) × (m ≤ length old - i)
+  few-left edits i j k m (in-old, in-new, even, sum, _, _) =
+      let most = enough eq old new (length old - i) (length new - j) omega omega in
+      let same = from-ends i j in-old in-new in
+      (omega only (most, same, sum, even), omega only (most, same, sum, even))
+
+  pub walk-keep : (edits : List Edit) (i j k m : ℕ) (x y : A)
+      → Walks eq old new edits i j k m
+      → i < length old
+      → j < length new
+      → get_elem? old i ≡ some x
+      → get_elem? new j ≡ some y
+      → eq x y ≡ true
+      → Walks eq old new (edits ++ [ keep ]) (suc i) (suc j) k m
+  walk-keep edits i j k m x y (in-old, in-new, even, sum, total, fits) more-old more-new at-x at-y
+        same =
+      let (x2, at-x2, is-old) = drop-some old i more-old in
+      let (y2, at-y2, is-new) = drop-some new j more-new in
+      let equal : eq x2 y2 ≡ true = grind only (at-x, at-x2, at-y, at-y2, same) in
+      (omega, omega, omega only (even, more-old, more-new), grind only (is-old, is-new, equal, sum),
+        omega only (total, changes-end edits keep),
+        λ rest ends.
+          let here : Fits eq (keep ∷ rest) (drop i old) (drop j new) =
+            subst (λ list. Fits eq (keep ∷ rest) list (drop j new)) (sym is-old)
+              (subst (λ list. Fits eq (keep ∷ rest) (x2 ∷ drop (suc i) old) list) (sym is-new)
+                (equal, ends)) in
+          subst (λ list. Fits eq list old new) (sym (append-one edits keep rest))
+            (fits (keep ∷ rest) here))
+
+  pub walk-remove : (edits : List Edit) (i j k m r : ℕ)
+      → Walks eq old new edits i j k (suc m)
+      → i < length old
+      → Reaches eq old new k m r
+      → length old - i - 1 ≤ r
+      → Walks eq old new (edits ++ [ remove ]) (suc i) j k m
+  walk-remove edits i j k m r (in-old, in-new, even, sum, total, fits) more-old (inside, only)
+        near =
+      let (x, _, is-old) = drop-some old i more-old in
+      let within = (only (length old - suc i) (length new - j) omega omega omega).1 omega in
+      let same = from-ends (suc i) j more-old in-new in
+      let one = (close eq (drop (suc i) old) (drop j new)).1 x in
+      let before : distance eq (x ∷ drop (suc i) old) (drop j new) ≡ k + suc m =
+        ap (λ list. distance eq list (drop j new)) (sym is-old) ∙ sum in
+      (omega, in-new, omega only (even, more-old), omega only (within, same, one, before),
+        omega only (total, changes-end edits remove),
+        λ rest ends.
+          let here : Fits eq (remove ∷ rest) (drop i old) (drop j new) =
+            subst (λ list. Fits eq (remove ∷ rest) list (drop j new)) (sym is-old) ends in
+          subst (λ list. Fits eq list old new) (sym (append-one edits remove rest))
+            (fits (remove ∷ rest) here))
+
+  -- If neither an equal element nor a removal leads on, an insertion does.
+  abbrev pub NoRemoval : (i k m : ℕ) → Type 0
+  NoRemoval i k m = (m ≡ 0) ⊎ ((r : ℕ) × Reaches eq old new k (m - 1) r × (r < length old - i - 1))
+
+  removal-high : (i j k m : ℕ)
+      → i < length old
+      → j ≤ length new
+      → (length new - j) + m ≡ (length old - i) + k
+      → NoRemoval i k m
+      → k + m ≤ distance eq (drop (suc i) old) (drop j new)
+  removal-high i j k zero more-old in-new even _ =
+      omega only ((enough eq old new (length old - suc i) (length new - j) omega omega).1,
+        from-ends (suc i) j more-old in-new, even, more-old, in-new)
+  removal-high i j k (suc m) more-old in-new even (inl none-left) = absurd omega
+  removal-high i j k (suc m) more-old in-new even (inr (r, (inside, only), far)) =
+      let same = from-ends (suc i) j more-old in-new in
+      elim (split (k + m) (distance eq (drop (suc i) old) (drop j new))) [
+        | inl more ↦ omega only more
+        | inr few ↦
+            let near =
+              (only (length old - suc i) (length new - j) omega omega omega).0
+                (omega only (few, same)) in
+            absurd (omega only (near, far, more-old))
+      ]
+
+  pub must-insert : (edits : List Edit) (i j k m : ℕ)
+      → Walks eq old new edits i j k m
+      → (i < length old) ⊎ (j < length new)
+      → ((x y : A)
+          → i < length old
+          → j < length new
+          → get_elem? old i ≡ some x
+          → get_elem? new j ≡ some y
+          → eq x y ≡ false)
+      → NoRemoval i k m
+      → (1 ≤ k) × (j < length new) × (distance eq (drop i old) (drop (suc j) new) ≡ (k - 1) + m)
+  must-insert edits i j k m (in-old, in-new, even, sum, _, _) some-left differ no-removal =
+      let most = enough eq old new (length old - i) (length new - j) omega omega in
+      let here = from-ends i j in-old in-new in
+      elim (split j (length new)) [
+        | inl more-new ↦
+            let after = enough eq old new (length old - i) (length new - suc j) omega omega in
+            let there = from-ends i (suc j) in-old more-new in
+            elim (split i (length old)) [
+              | inl more-old ↦
+                  let (x, at-x, is-old) = drop-some old i more-old in
+                  let (y, at-y, is-new) = drop-some new j more-new in
+                  let other = differ x y more-old more-new at-x at-y in
+                  let high = removal-high i j k m more-old in-new even no-removal in
+                  let step : suc (distance eq (drop i old) (drop (suc j) new)) ≡ k + m =
+                    grind only (sum, is-old, is-new, other, high) in
+                  (omega only (step, after, there, even, more-old, more-new), more-new,
+                    omega only (step, after, there, even, more-old, more-new))
+              | inr no-old ↦ (omega only (most, here, sum, even, no-old, more-new), more-new,
+                  omega only (most, here, sum, even, no-old, more-new, after, there))
+            ]
+        | inr no-new ↦ elim (split i (length old)) [
+          | inl more-old ↦
+              let high = removal-high i j k m more-old in-new even no-removal in
+              let less = enough eq old new (length old - suc i) (length new - j) omega omega in
+              let there = from-ends (suc i) j more-old in-new in
+              absurd (omega only (high, less, there, sum, most, here, even, no-new, more-old))
+          | inr no-old ↦ absurd (elim some-left [
+            | inl more ↦ omega only (more, no-old)
+            | inr more ↦ omega only (more, no-new)
+          ])
+        ]
+      ]
+
+  pub walk-insert : (edits : List Edit) (i j k m : ℕ)
+      → Walks eq old new edits i j k m
+      → (1 ≤ k) × (j < length new) × (distance eq (drop i old) (drop (suc j) new) ≡ (k - 1) + m)
+      → Walks eq old new (edits ++ [ insert ]) i (suc j) (k - 1) m
+  walk-insert edits i j k m (in-old, in-new, even, sum, total, fits) (some-k, more-new, now) =
+      let (y, _, is-new) = drop-some new j more-new in
+      (in-old, omega, omega only (even, some-k, more-new), now,
+        omega only (total, some-k, changes-end edits insert),
+        λ rest ends.
+          let here : Fits eq (insert ∷ rest) (drop i old) (drop j new) =
+            subst (λ list. Fits eq (insert ∷ rest) (drop i old) list) (sym is-new) ends in
+          subst (λ list. Fits eq list old new) (sym (append-one edits insert rest))
+            (fits (insert ∷ rest) here))
+
+  pub walk-done : (edits : List Edit) (i j k m : ℕ)
+      → Walks eq old new edits i j k m
+      → length old ≤ i
+      → length new ≤ j
+      → Fits eq edits old new × (changes edits ≡ distance eq old new)
+  walk-done edits i j k m (in-old, in-new, even, sum, total, fits) no-old no-new =
+      let end-old : drop i old ≡ [] = drop_of_length-le old no-old in
+      let end-new : drop j new ≡ [] = drop_of_length-le new no-new in
+      let all : distance eq (drop i old) (drop j new) ≡ 0 = grind only (end-old, end-new) in
+      let here : Fits eq [] (drop i old) (drop j new) =
+        subst (λ list. Fits eq [] list (drop j new)) (sym end-old)
+          (subst (λ list. Fits eq [] [] list) (sym end-new) fits-nothing) in
+      (subst (λ list. Fits eq list old new) (append-nothing edits) (fits [] here),
+        omega only (total, all, sum))
+    where
+      fits-nothing : Fits eq [] [] []
+      fits-nothing = record {}
+
+  pub moved : (edits after : List Edit) (i j k m i2 j2 k2 m2 : ℕ)
+      → Walks eq old new edits i j k m
+      → after ≡ edits
+      → i2 ≡ i
+      → j2 ≡ j
+      → k2 ≡ k
+      → m2 ≡ m
+      → Walks eq old new after i2 j2 k2 m2
+  moved edits after i j k m i2 j2 k2 m2 walk same-edits same-i same-j same-k same-m =
+      subst (λ it. Walks eq old new it i2 j2 k2 m2) (sym same-edits)
+        (subst (λ n. Walks eq old new edits n j2 k2 m2) (sym same-i)
+          (subst (λ n. Walks eq old new edits i n k2 m2) (sym same-j)
+            (subst (λ n. Walks eq old new edits i j n m2) (sym same-k)
+              (subst (λ n. Walks eq old new edits i j k n) (sym same-m) walk))))
+
+  pub one-missing : (total count : ℕ)
+      → IsMissing eq old new total count
+      → ((removes : ℕ)
+          → count + removes ≡ total
+          → count ≤ length new
+          → removes ≤ length old
+          → Balances old new count removes
+          → total < distance eq old new)
+      → IsMissing eq old new total (suc count)
+  one-missing total count before this inserts removes inside sum few-i few-r even =
+      elim (split inserts count) [
+        | inl less ↦ before inserts removes less sum few-i few-r even
+        | inr more ↦
+            let same : inserts ≡ count = omega only (inside, more) in
+            this removes (omega only (sum, same)) (omega only (few-i, same)) few-r
+              (omega only (even, same))
+      ]
+
+  -- What is in the rows about one change less.
+  pub entry : (rows : List (List ℕ)) (row : List ℕ) (k m r : ℕ)
+      → AreRows eq old new rows
+      → get_elem? rows (k + m) ≡ some row
+      → get_elem? row k ≡ some r
+      → k ≤ length new
+      → m ≤ length old
+      → Reaches eq old new k m r
+  entry rows row k m r are at-row at-entry few-k few-m =
+      (are (k + m) row at-row).1 k m r refl few-k few-m at-entry
+
+  pub row-moved : (total count count2 : ℕ) (row row2 : List ℕ)
+      → IsRow eq old new total count row
+      → count2 ≡ count
+      → row2 ≡ row
+      → IsRow eq old new total count2 row2
+  row-moved total count count2 row row2 is same-count same-row =
+      subst (λ n. IsRow eq old new total n row2) (sym same-count)
+        (subst (λ it. IsRow eq old new total count it) (sym same-row) is)
+
+  pub most : distance eq old new ≤ length old + length new
+  most = let (i, r, sum, few-i, few-r, _) = parts eq old new in omega only (sum, few-i, few-r)

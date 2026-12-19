@@ -1,0 +1,132 @@
+-- What the functions inside the crate promise each other. No public contract mentions it.
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.coildiff.specs.Script use Edit, Fits, changes
+from native.Bool use ltb
+from native.List use drop, get_elem?, length
+from std.Bool use Bool, cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌↔◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub least : ℕ → ℕ → ℕ
+least a b = cond (ltb a b) a b
+
+mod _ {A : Type 0} where
+  -- How many changes the lists need, if it is right to keep equal elements at their starts.
+  abbrev pub distance : (eq : A → A → Bool) (old new : List A) → ℕ
+  distance eq [] new = length new
+  distance eq (_ ∷ old) [] = suc (length old)
+  distance eq (a ∷ old) (b ∷ new) =
+      cond (eq a b) (distance eq old new)
+        (suc (least (distance eq old (b ∷ new)) (distance eq (a ∷ old) new)))
+
+  abbrev pub last : (count : ℕ) → List A → List A
+  last count list = drop (length list - count) list
+
+  -- The same for the last `a` elements of the old list and the last `b` of the new one.
+  abbrev pub between : (eq : A → A → Bool) (old new : List A) (a b : ℕ) → ℕ
+  between eq old new a b = distance eq (last a old) (last b new)
+
+  -- `a` elements of the old list are within both, if as many more of the new one are left as it has more insertions.
+  abbrev pub IsInside : (old new : List A) (inserts removes a : ℕ) → Type 0
+  IsInside old new inserts removes a =
+      (removes ≤ a) × (a ≤ length old) × (inserts + a ≤ length new + removes)
+
+  -- So many changes are enough for the last `a` elements of the old list.
+  abbrev pub IsEnough : (eq : A → A → Bool) (old new : List A) (inserts removes a : ℕ) → Type 0
+  IsEnough eq old new inserts removes a =
+      (b : ℕ) → b + removes ≡ a + inserts → between eq old new a b ≤ inserts + removes
+
+  abbrev pub IsPlace : (eq : A → A → Bool) (old new : List A) (inserts removes a : ℕ) → Type 0
+  IsPlace eq old new inserts removes a =
+      IsInside old new inserts removes a × IsEnough eq old new inserts removes a
+
+  -- Past here, one change less isn't enough before a removal.
+  abbrev pub EndsRemovals : (eq : A → A → Bool) (old new : List A) (inserts removes a : ℕ) → Type 0
+  EndsRemovals eq old new inserts removes a =
+      (c b : ℕ)
+      → a ≤ c
+      → c < length old
+      → b < length new
+      → b + removes ≡ c + inserts
+      → inserts + removes ≤ between eq old new c (suc b)
+
+  -- Past here, one change less isn't enough before an insertion.
+  abbrev pub EndsInserts : (eq : A → A → Bool) (old new : List A) (inserts removes a : ℕ) → Type 0
+  EndsInserts eq old new inserts removes a =
+      (c b : ℕ)
+      → a ≤ c
+      → c < length old
+      → b < length new
+      → b + removes ≡ c + inserts
+      → inserts + removes ≤ between eq old new (suc c) b
+
+  abbrev pub Starts : (eq : A → A → Bool) (old new : List A) (inserts removes a : ℕ) → Type 0
+  Starts eq old new inserts removes a =
+      IsPlace eq old new inserts removes a
+      × EndsRemovals eq old new inserts removes a
+      × EndsInserts eq old new inserts removes a
+
+  -- So many changes are enough for the last `a` elements of the old list, and for no more.
+  abbrev pub Reaches : (eq : A → A → Bool) (old new : List A) (inserts removes a : ℕ) → Type 0
+  Reaches eq old new inserts removes a =
+      IsInside old new inserts removes a
+      × ((c b : ℕ)
+          → c ≤ length old
+          → b ≤ length new
+          → b + removes ≡ c + inserts
+          → (between eq old new c b ≤ inserts + removes) ↔ (c ≤ a))
+
+  abbrev pub IsRow :
+      (eq : A → A → Bool) (old new : List A) (total count : ℕ) (row : List ℕ) → Type 0
+  IsRow eq old new total count row =
+      (length row ≡ count)
+      × ((inserts removes a : ℕ)
+          → inserts + removes ≡ total
+          → inserts ≤ length new
+          → removes ≤ length old
+          → get_elem? row inserts ≡ some a
+          → Reaches eq old new inserts removes a)
+
+  abbrev pub AreRows : (eq : A → A → Bool) (old new : List A) (rows : List (List ℕ)) → Type 0
+  AreRows eq old new rows =
+      (total : ℕ) (row : List ℕ)
+      → get_elem? rows total ≡ some row
+      → IsRow eq old new total (suc total) row
+
+  -- So many insertions and removals lead from the one length to the other.
+  abbrev pub Balances : (old new : List A) (inserts removes : ℕ) → Type 0
+  Balances old new inserts removes = length new + removes ≡ length old + inserts
+
+  -- The changes are enough for all of both lists, with so many insertions.
+  abbrev pub IsFound : (eq : A → A → Bool) (old new : List A) (total inserts : ℕ) → Type 0
+  IsFound eq old new total inserts =
+      (removes : ℕ) × (inserts + removes ≡ total)
+      × Balances old new inserts removes
+      × (distance eq old new ≤ total)
+
+  -- They aren't enough with fewer than `count` insertions.
+  abbrev pub IsMissing : (eq : A → A → Bool) (old new : List A) (total count : ℕ) → Type 0
+  IsMissing eq old new total count =
+      (inserts removes : ℕ)
+      → inserts < count
+      → inserts + removes ≡ total
+      → inserts ≤ length new
+      → removes ≤ length old
+      → Balances old new inserts removes
+      → total < distance eq old new
+
+  -- The edits lead to these places, and so many more insertions and removals lead to the ends.
+  abbrev pub Walks :
+      (eq : A → A → Bool) (old new : List A) (edits : List Edit) (i j inserts removes : ℕ) → Type 0
+  Walks eq old new edits i j inserts removes =
+      (i ≤ length old)
+      × (j ≤ length new)
+      × ((length new - j) + removes ≡ (length old - i) + inserts)
+      × (distance eq (drop i old) (drop j new) ≡ inserts + removes)
+      × (changes edits + (inserts + removes) ≡ distance eq old new)
+      × ((rest : List Edit)
+          → Fits eq rest (drop i old) (drop j new)
+          → Fits eq (edits ++ rest) old new)

@@ -1,0 +1,99 @@
+-- How many changes two lists need, and how that differs from one place to the next.
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌≤◌
+from Rattle.coildiff.specs.Rows use Balances, distance, least
+from Rattle.coildiff.specs.Script use Edit, Fits, changes, insert, keep, remove
+from native.Bool use ltb
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+mod _ {A : Type 0} where
+  pub to-nothing : (eq : A → A → Bool) (old : List A) → distance eq old [] ≡ length old
+  to-nothing eq [] = refl
+  to-nothing eq (a ∷ old) = refl
+
+  -- One more element at a start changes the distance by at most one.
+  abbrev pub Close : (eq : A → A → Bool) (old new : List A) → Type 0
+  Close eq old new =
+      ((b : A) → distance eq old (b ∷ new) ≤ suc (distance eq old new))
+      × ((a : A) → distance eq (a ∷ old) new ≤ suc (distance eq old new))
+      × ((b : A) → distance eq old new ≤ suc (distance eq old (b ∷ new)))
+      × ((a : A) → distance eq old new ≤ suc (distance eq (a ∷ old) new))
+
+  pub close : (eq : A → A → Bool) (old new : List A) → Close eq old new
+  close eq [] [] = (λ b. grind, λ a. grind, λ b. grind, λ a. grind)
+  close eq [] (c ∷ new) =
+      let before = close eq [] new in
+      (λ b. grind, λ a. grind only (before.0 c, before.2 c), λ b. grind,
+        λ a. grind only (before.0 c, before.3 a))
+  close eq (c ∷ old) [] =
+      let before = close eq old [] in
+      let all = to-nothing eq old in
+      (λ b. grind only (before.3 c, before.0 b, all), λ a. grind only all,
+        λ b. grind only (before.1 c, before.2 b, all), λ a. grind only all)
+  close eq (c ∷ old) (e ∷ new) =
+      let less-old = close eq old (e ∷ new) in
+      let less-new = close eq (c ∷ old) new in
+      (λ b. grind only (less-old.3 c), λ a. grind only (less-new.2 e),
+        λ b. grind only (less-old.1 c, less-old.2 b), λ a. grind only (less-new.0 e, less-new.3 a))
+
+  -- Along a diagonal it never grows.
+  pub diagonal : (eq : A → A → Bool) (a b : A) (old new : List A)
+      → distance eq old new ≤ distance eq (a ∷ old) (b ∷ new)
+  diagonal eq a b old new = let near = close eq old new in grind only (near.2 b, near.3 a)
+
+  -- No edits that fit make fewer changes.
+  pub fewest : (eq : A → A → Bool) (edits : List Edit) (old new : List A)
+      → Fits eq edits old new
+      → distance eq old new ≤ changes edits
+  fewest eq [] [] [] _ = omega
+  fewest eq [] [] (b ∷ new) fits = elim fits [ ]
+  fewest eq [] (a ∷ old) new fits = elim fits [ ]
+  fewest eq (keep ∷ edits) [] new fits = elim fits [ ]
+  fewest eq (keep ∷ edits) (a ∷ old) [] fits = elim fits [ ]
+  fewest eq (remove ∷ edits) [] new fits = elim fits [ ]
+  fewest eq (insert ∷ edits) old [] fits = elim fits [ ]
+  fewest eq (keep ∷ edits) (a ∷ old) (b ∷ new) fits =
+      grind only (fits.0, fewest eq edits old new fits.1)
+  fewest eq (remove ∷ edits) (a ∷ old) new fits =
+      omega only (fewest eq edits old new fits, (close eq old new).1 a)
+  fewest eq (insert ∷ edits) old (b ∷ new) fits =
+      omega only (fewest eq edits old new fits, (close eq old new).0 b)
+
+  -- So many changes are insertions and removals.
+  abbrev pub Parts : (old new : List A) (changes : ℕ) → Type 0
+  Parts old new changes =
+      (inserts : ℕ) × (removes : ℕ) × (inserts + removes ≡ changes)
+      × (inserts ≤ length new)
+      × (removes ≤ length old)
+      × Balances old new inserts removes
+
+  same-parts : (old new : List A) (a b : A) (n : ℕ) → Parts old new n → Parts (a ∷ old) (b ∷ new) n
+  same-parts old new a b n (i, r, sum, few-i, few-r, even) = (i, r, sum, omega, omega, omega)
+
+  less-parts : (old new : List A) (a b : A) (x y : ℕ)
+      → Parts old (b ∷ new) x
+      → Parts (a ∷ old) new y
+      → Parts (a ∷ old) (b ∷ new) (suc (least x y))
+  less-parts old new a b x y (i, r, sum, few-i, few-r, even) (k, s, total, few-k, few-s, level) =
+      go (ltb x y)
+    where
+      go : (test : Bool) → Parts (a ∷ old) (b ∷ new) (suc (cond test x y))
+      go true = (i, suc r, omega, few-i, omega, omega)
+      go false = (suc k, s, omega, omega, few-s, omega)
+
+  pub parts : (eq : A → A → Bool) (old new : List A) → Parts old new (distance eq old new)
+  parts eq [] new = (length new, 0, omega, omega, omega, omega)
+  parts eq (a ∷ old) [] = (0, suc (length old), omega, omega, grind, grind)
+  parts eq (a ∷ old) (b ∷ new) =
+      let other = less-parts old new a b _ _ (parts eq old (b ∷ new)) (parts eq (a ∷ old) new) in
+      go (eq a b) (same-parts old new a b _ (parts eq old new)) other
+    where
+      go : (test : Bool) {x y : ℕ}
+          → Parts (a ∷ old) (b ∷ new) x
+          → Parts (a ∷ old) (b ∷ new) y
+          → Parts (a ∷ old) (b ∷ new) (cond test x y)
+      go true one two = one
+      go false one two = two

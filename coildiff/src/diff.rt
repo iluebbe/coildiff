@@ -1,0 +1,182 @@
+//! The algorithm of Eugene W. Myers, from the ends of both lists to their starts.
+
+use crate::Edit;
+
+ghost { use Rattle.coildiff.specs.Rows as rows };
+ghost { use Rattle.coildiff.specs.Script as script };
+ghost { from Prim.Native.Nat use suc };
+ghost { from native.List use drop, length };
+ghost { from std.Option use some, none };
+
+/// As few changes as possible that turn the old list into the new one. A step of the result is for an element of the
+/// old list, of the new one, or of both.
+///
+/// The time grows with the length of both lists times the number of changes, and the memory with the square of that
+/// number.
+pub fn diff<T: PartialEq>(old: &[T], new: &[T]) -> Vec<Edit>
+    ensures fits { script.Fits T-PartialEq.eq result old.now new.now }
+    ensures shortest {
+        (other : _) → script.Fits T-PartialEq.eq other old.now new.now → script.changes result ≤ script.changes other
+    }
+{
+    let (table, inserts) = search(old, new);
+    let mut inserts = inserts;
+    let mut removes = table.len() - 1 - inserts;
+    let mut edits = Vec::new();
+    let mut i = 0;
+    let mut j = 0;
+    while i < old.len() || j < new.len() {
+        if i < old.len() && j < new.len() && T::eq(&old[i], &new[j]) {
+            edits.push(Edit::Keep);
+            i += 1;
+            j += 1;
+            prove! { rows.Walks T-PartialEq.eq old.now new.now edits i j inserts removes };
+        } else if removes > 0 && old.len() - i - 1 <= table[inserts + removes - 1][inserts] {
+            edits.push(Edit::Remove);
+            i += 1;
+            removes -= 1;
+            prove! { rows.Walks T-PartialEq.eq old.now new.now edits i j inserts removes };
+        } else {
+            prove! {
+                (1 ≤ inserts)
+                × (j < length new.now)
+                × (rows.distance T-PartialEq.eq (drop i old.now) (drop (suc j) new.now) ≡ (inserts - 1) + removes)
+            };
+            edits.push(Edit::Insert);
+            j += 1;
+            inserts -= 1;
+            prove! { rows.Walks T-PartialEq.eq old.now new.now edits i j inserts removes };
+        }
+    }
+    edits
+}
+
+/// A row for each number of changes, up to the first that is enough, and how many of those are insertions. An entry's
+/// place in its row is its number of insertions.
+fn search<T: PartialEq>(old: &[T], new: &[T]) -> (Vec<Vec<usize>>, usize)
+    ensures rows { rows.AreRows T-PartialEq.eq old.now new.now result.0 }
+    ensures count { length result.0 ≡ suc (rows.distance T-PartialEq.eq old.now new.now) }
+    ensures inserts {
+        (removes : ℕ)
+        × (result.1 + removes ≡ rows.distance T-PartialEq.eq old.now new.now)
+        × rows.Balances old.now new.now result.1 removes
+    }
+{
+    let mut table = Vec::new();
+    loop {
+        let (row, found) = next_row(old, new, &table);
+        table.push(row);
+        if let Some(inserts) = found {
+            return (table, inserts);
+        }
+    }
+}
+
+/// The row for one more change, and its insertions if it is enough for all of both lists.
+fn next_row<T: PartialEq>(old: &[T], new: &[T], table: &Vec<Vec<usize>>) -> (Vec<usize>, Option<usize>)
+    requires { rows.AreRows T-PartialEq.eq old.now new.now table.now }
+    ensures row { rows.IsRow T-PartialEq.eq old.now new.now (length table.now) (suc (length table.now)) result.0 }
+    ensures found {
+        (inserts : ℕ)
+        → result.1 ≡ some inserts
+        → rows.IsFound T-PartialEq.eq old.now new.now (length table.now) inserts
+    }
+    ensures missing {
+        result.1 ≡ none
+        → rows.IsMissing T-PartialEq.eq old.now new.now (length table.now) (suc (length table.now))
+    }
+{
+    let mut row = Vec::new();
+    let mut found = None;
+    let mut inserts = 0;
+    while inserts <= table.len() {
+        let removes = table.len() - inserts;
+        if inserts <= new.len() && removes <= old.len() {
+            let a = reach(old, new, table, inserts, removes);
+            if a == old.len() && inserts + (a - removes) == new.len() {
+                found = Some(inserts);
+            }
+            prove! {
+                ((all : ℕ)
+                → found ≡ some all
+                → rows.IsFound T-PartialEq.eq old.now new.now (length table.now) all)
+                × (found ≡ none
+                → rows.Balances old.now new.now inserts removes
+                → length table.now < rows.distance T-PartialEq.eq old.now new.now)
+            };
+            row.push(a);
+        } else {
+            row.push(0);
+        }
+        inserts += 1;
+    }
+    (row, found)
+}
+
+/// How many elements of the old list's end so many changes are enough for. The rest of the changes' difference is in
+/// the new list, so it has `inserts - removes` more elements left.
+fn reach<T: PartialEq>(old: &[T], new: &[T], table: &Vec<Vec<usize>>, inserts: usize, removes: usize) -> usize
+    requires table { rows.AreRows T-PartialEq.eq old.now new.now table.now }
+    requires changes { inserts + removes ≡ length table.now }
+    requires inserts { inserts ≤ length new.now }
+    requires removes { removes ≤ length old.now }
+    ensures { rows.Reaches T-PartialEq.eq old.now new.now inserts removes result }
+{
+    let mut a = start(old, new, table, inserts, removes);
+    while a < old.len()
+        && inserts + (a - removes) < new.len()
+        && T::eq(&old[old.len() - 1 - a], &new[new.len() - 1 - (inserts + (a - removes))])
+    {
+        a += 1;
+    }
+    a
+}
+
+/// The furthest place that the row before leads to. From there on, equal elements may follow.
+fn start<T: PartialEq>(old: &[T], new: &[T], table: &Vec<Vec<usize>>, inserts: usize, removes: usize) -> usize
+    requires table { rows.AreRows T-PartialEq.eq old.now new.now table.now }
+    requires changes { inserts + removes ≡ length table.now }
+    requires inserts { inserts ≤ length new.now }
+    requires removes { removes ≤ length old.now }
+    ensures { rows.Starts T-PartialEq.eq old.now new.now inserts removes result }
+{
+    let removed = after_removal(old, new, table, inserts, removes);
+    let inserted = after_insertion(old, new, table, inserts, removes);
+    if removed < inserted { inserted } else { removed }
+}
+
+fn after_removal<T: PartialEq>(old: &[T], new: &[T], table: &Vec<Vec<usize>>, inserts: usize, removes: usize) -> usize
+    requires table { rows.AreRows T-PartialEq.eq old.now new.now table.now }
+    requires changes { inserts + removes ≡ length table.now }
+    requires inserts { inserts ≤ length new.now }
+    requires removes { removes ≤ length old.now }
+    ensures {
+        rows.IsPlace T-PartialEq.eq old.now new.now inserts removes result
+        × rows.EndsRemovals T-PartialEq.eq old.now new.now inserts removes result
+    }
+{
+    if removes == 0 {
+        return 0;
+    }
+    let before = table[inserts + (removes - 1)][inserts];
+    prove! { rows.Reaches T-PartialEq.eq old.now new.now inserts (removes - 1) before };
+    if before < old.len() { before + 1 } else { before }
+}
+
+fn after_insertion<T: PartialEq>(old: &[T], new: &[T], table: &Vec<Vec<usize>>, inserts: usize, removes: usize) -> usize
+    requires table { rows.AreRows T-PartialEq.eq old.now new.now table.now }
+    requires changes { inserts + removes ≡ length table.now }
+    requires inserts { inserts ≤ length new.now }
+    requires removes { removes ≤ length old.now }
+    ensures {
+        rows.IsPlace T-PartialEq.eq old.now new.now inserts removes result
+        × rows.EndsInserts T-PartialEq.eq old.now new.now inserts removes result
+    }
+{
+    if inserts == 0 {
+        return removes;
+    }
+    let before = table[inserts - 1 + removes][inserts - 1];
+    prove! { rows.Reaches T-PartialEq.eq old.now new.now (inserts - 1) removes before };
+    if inserts - 1 + (before - removes) < new.len() { before } else { before - 1 }
+}

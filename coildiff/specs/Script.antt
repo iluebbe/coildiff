@@ -1,0 +1,23 @@
+-- What a list of edits does, and how many changes it makes.
+
+from Prim.Native.Nat use ℕ, ◌+◌
+pub from Rattle.coildiff.types use
+    Insert as insert, Keep as keep, Remove as remove, edit-Edit as Edit
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- The edits go through the old list and the new one from the start to the end of both. `eq` is the elements' own `==`.
+mod _ {A : Type 0} where
+  abbrev pub Fits : (eq : A → A → Bool) → List Edit → (old new : List A) → Type 0
+  Fits eq [] [] [] = Unit
+  Fits eq (keep ∷ edits) (a ∷ old) (b ∷ new) = (eq a b ≡ true) × Fits eq edits old new
+  Fits eq (remove ∷ edits) (_ ∷ old) new = Fits eq edits old new
+  Fits eq (insert ∷ edits) old (_ ∷ new) = Fits eq edits old new
+  Fits _ _ _ _ = ⊥
+
+abbrev pub changes : List Edit → ℕ
+changes [] = 0
+changes (keep ∷ edits) = changes edits
+changes (remove ∷ edits) = 1 + changes edits
+changes (insert ∷ edits) = 1 + changes edits

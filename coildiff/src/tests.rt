@@ -1,0 +1,26 @@
+//! The example of Myers' paper, and the ends of both lists.
+
+use crate::{Edit, diff};
+
+#[test]
+#[partial]
+fn myers_example() {
+    // Four elements stay. So of the 7 and the 6, 3 go and 2 come.
+    assert!(diff(b"ABCABBA", b"CBABAC").len() == 4 + 3 + 2);
+}
+
+#[test]
+#[partial]
+fn empty_lists() {
+    assert!(diff(b"", b"").is_empty());
+    assert!(diff(b"", b"ab").as_slice() == [Edit::Insert, Edit::Insert].as_slice());
+    assert!(diff(b"ab", b"").as_slice() == [Edit::Remove, Edit::Remove].as_slice());
+}
+
+#[test]
+#[partial]
+fn equal_elements_stay() {
+    assert!(diff(b"abc", b"abc").as_slice() == [Edit::Keep, Edit::Keep, Edit::Keep].as_slice());
+    let edits = diff(&["one", "two", "four"], &["one", "three", "four"]);
+    assert!(edits.len() == 4 && edits[0] == Edit::Keep && edits[3] == Edit::Keep);
+}

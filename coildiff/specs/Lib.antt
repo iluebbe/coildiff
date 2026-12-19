@@ -1,0 +1,4 @@
+-- What a diff is. Read `Script` to know what the crate promises. `Rows` is only about how it gets there.
+
+pub mod Rows
+pub mod Script

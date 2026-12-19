@@ -1,0 +1,412 @@
+-- The goals that the default tactic leaves open.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Goals {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.coildiff.crate.needs use
+    diff-after_insertion-prove-goal, diff-after_insertion-returns-goal,
+    diff-after_insertion-returns-then-inserts-eq0-goal, diff-after_removal-prove-goal,
+    diff-after_removal-returns-goal, diff-after_removal-returns-then-removes-eq0-goal,
+    diff-diff-prove-else-removes-gt0-2-goal, diff-diff-prove-else-removes-gt0-goal,
+    diff-diff-prove-goal, diff-diff-prove-then-len-deref-goal, diff-diff-returns-clause-fits-goal,
+    diff-diff-returns-clause-shortest-goal, diff-next_row-loop-inserts-preserved-goal,
+    diff-next_row-prove-goal, diff-reach-loop-a-preserved-goal, diff-reach-returns-goal,
+    diff-search-loop-found-preserved-goal, diff-search-loop-found-smaller-goal,
+    diff-search-returns-in-Some-clause-rows-goal
+from Rattle.coildiff.crate.proofs.DistanceLaws use fewest
+from Rattle.coildiff.crate.proofs.RowLaws use
+    follow, insert-end, insert-more, no-insert, no-removal, place-first, removal, removal-end, stuck
+from Rattle.coildiff.crate.proofs.WalkLaws use
+    all-missing, entry, entry-added, few-left, found-all, length-end, most, moved, must-insert,
+    one-missing, row-added, row-moved, still-missing, walk-done, walk-insert, walk-keep, walk-remove
+from Rattle.coildiff.specs.Rows use
+    AreRows, EndsInserts, EndsRemovals, IsFound, IsMissing, IsPlace, Reaches, Walks
+from Rattle.coildiff.specs.Script use insert, keep, remove
+from native.List use length
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Where a row's entry starts
+
+pub diff-after_removal-returns-then-removes-eq0 :
+    diff-after_removal-returns-then-removes-eq0-goal {𝓁}
+diff-after_removal-returns-then-removes-eq0 generics known =
+    let eq = generics.T-PartialEq.eq in
+    let old = known.args.old.now in
+    let new = known.args.new.now in
+    let k = known.args.inserts in
+    subst (λ m. IsPlace eq old new k m 0 × EndsRemovals eq old new k m 0)
+      (sym known.if-removes-eq0.is)
+      (place-first eq old new k 0 omega known.requires.inserts, no-removal eq old new k 0)
+
+pub diff-after_removal-prove : diff-after_removal-prove-goal {𝓁}
+diff-after_removal-prove generics known =
+    entry generics.T-PartialEq.eq known.args.old.now known.args.new.now known.args.table.now
+      known.element-value.value known.args.inserts (known.args.removes - 1)
+      known.element-value-2.value known.requires.table
+      (grind only (known.element-value.is, known.deref.ensures.value))
+      (grind only (known.element-value-2.is, known.deref-before.ensures.value))
+      known.requires.inserts (omega only known.requires.removes)
+
+pub diff-after_removal-returns : diff-after_removal-returns-goal {𝓁}
+diff-after_removal-returns generics known =
+    let eq = generics.T-PartialEq.eq in
+    let old = known.args.old.now in
+    let new = known.args.new.now in
+    let k = known.args.inserts in
+    let m = known.args.removes in
+    let r = known.element-value-2.value in
+    let some-m : m ≡ 0 → ⊥ = known.if-removes-eq0.is in
+    let one : suc (m - 1) ≡ m = omega only some-m in
+    subst
+      (λ n.
+        IsPlace eq old new k n known.if-before-len.value
+        × EndsRemovals eq old new k n known.if-before-len.value)
+      one
+      (elim known.if-before-len.branch [
+        | inl way ↦
+            let more : suc r ≡ known.if-before-len.value = omega only way.value-is in
+            subst
+              (λ a.
+                IsPlace eq old new k (suc (m - 1)) a × EndsRemovals eq old new k (suc (m - 1)) a)
+              more
+              (removal eq old new k (m - 1) r known.prove
+                (omega only (way.if-before-len.is, known.len.ensures.value)))
+        | inr way ↦
+            subst
+              (λ a.
+                IsPlace eq old new k (suc (m - 1)) a × EndsRemovals eq old new k (suc (m - 1)) a)
+              (sym way.value-is)
+              (removal-end eq old new k (m - 1) r known.prove
+                (omega only (way.if-before-len.is, known.len.ensures.value))
+                (omega only (one, known.requires.removes)) known.requires.inserts)
+      ])
+
+pub diff-after_insertion-returns-then-inserts-eq0 :
+    diff-after_insertion-returns-then-inserts-eq0-goal {𝓁}
+diff-after_insertion-returns-then-inserts-eq0 generics known =
+    let eq = generics.T-PartialEq.eq in
+    let old = known.args.old.now in
+    let new = known.args.new.now in
+    let m = known.args.removes in
+    subst (λ k. IsPlace eq old new k m m × EndsInserts eq old new k m m)
+      (sym known.if-inserts-eq0.is)
+      (place-first eq old new 0 m known.requires.removes omega, no-insert eq old new m m)
+
+pub diff-after_insertion-prove : diff-after_insertion-prove-goal {𝓁}
+diff-after_insertion-prove generics known =
+    entry generics.T-PartialEq.eq known.args.old.now known.args.new.now known.args.table.now
+      known.element-value.value (known.args.inserts - 1) known.args.removes
+      known.element-value-2.value known.requires.table
+      (grind only (known.element-value.is, known.deref.ensures.value))
+      (grind only (known.element-value-2.is, known.deref-before.ensures.value))
+      (omega only known.requires.inserts) known.requires.removes
+
+pub diff-after_insertion-returns : diff-after_insertion-returns-goal {𝓁}
+diff-after_insertion-returns generics known =
+    let eq = generics.T-PartialEq.eq in
+    let old = known.args.old.now in
+    let new = known.args.new.now in
+    let k = known.args.inserts in
+    let m = known.args.removes in
+    let r = known.element-value-2.value in
+    let some-k : k ≡ 0 → ⊥ = known.if-inserts-eq0.is in
+    let one : suc (k - 1) ≡ k = omega only some-k in
+    subst
+      (λ n.
+        IsPlace eq old new n m known.if-inserts-len.value
+        × EndsInserts eq old new n m known.if-inserts-len.value)
+      one
+      (elim known.if-inserts-len.branch [
+        | inl way ↦
+            subst
+              (λ a. IsPlace eq old new (suc (k - 1)) m a × EndsInserts eq old new (suc (k - 1)) m a)
+              (sym way.value-is)
+              (insert-more eq old new (k - 1) m r known.prove
+                (omega only (way.if-inserts-len.is, known.len.ensures.value)))
+        | inr way ↦
+            subst
+              (λ a. IsPlace eq old new (suc (k - 1)) m a × EndsInserts eq old new (suc (k - 1)) m a)
+              (sym way.value-is)
+              (insert-end eq old new (k - 1) m r known.prove
+                (omega only (way.if-inserts-len.is, known.len.ensures.value))
+                (omega only (one, known.requires.inserts)))
+      ])
+
+-- ---- An entry
+
+pub diff-reach-loop-a-preserved : diff-reach-loop-a-preserved-goal {𝓁}
+diff-reach-loop-a-preserved generics known =
+    let eq = generics.T-PartialEq.eq in
+    let old = known.args.old.now in
+    let new = known.args.new.now in
+    let k = known.args.inserts in
+    let m = known.args.removes in
+    let a = known.loop-a.a in
+    let place = known.loop-a.invariant.1 in
+    let next : suc a ≡ known.a.result = omega only known.a.is in
+    (omega only (known.loop-a.invariant.0, next),
+      subst (λ n. IsPlace eq old new k m n) next
+        (follow eq old new k m a (k + (a - m)) known.element-old.value known.element-new.value place
+          (omega only (known.if-a-len.is, known.len.ensures.value))
+          (omega only (known.if-inserts-len.is, known.len-then-a-len.ensures.value))
+          (omega only place.0)
+          (grind only (known.element-old.is, known.len-then-inserts-len.ensures.value))
+          (grind only (known.element-new.is, known.len-then-inserts-len-2.ensures.value))
+          (sym known.eq.ensures.value ∙ known.if-eq.is)))
+
+pub diff-reach-returns : diff-reach-returns-goal {𝓁}
+diff-reach-returns generics known =
+    let old = known.args.old.now in
+    let new = known.args.new.now in
+    let k = known.args.inserts in
+    let m = known.args.removes in
+    let a = known.loop-a.a in
+    let place = known.loop-a.invariant.1 in
+    stuck generics.T-PartialEq.eq old new k m known.start-a.result a known.start-a.ensures.value
+      known.loop-a.invariant.0 place
+      λ b x y more-old more-new even at-x at-y.
+        let here : b ≡ k + (a - m) = omega only (even, place.0) in
+        elim known.not-then-a-len.branch [
+          | inl way ↦ absurd (omega only (way.if-a-len.is, known.len.ensures.value, more-old))
+          | inr (inl way) ↦
+              absurd (
+                omega only
+                  (way.if-inserts-len.is, way.len-then-a-len.ensures.value, more-new, here))
+          | inr (inr way) ↦ grind only (at-x, at-y, here, way.element-old.is, way.element-new.is,
+              way.len-then-inserts-len.ensures.value, way.len-then-inserts-len-2.ensures.value,
+              way.eq.ensures.value, way.if-eq.is)
+        ]
+
+-- ---- A row
+
+pub diff-next_row-prove : diff-next_row-prove-goal {𝓁}
+diff-next_row-prove generics known =
+    let eq = generics.T-PartialEq.eq in
+    let old = known.args.old.now in
+    let new = known.args.new.now in
+    let total = length known.args.table.now in
+    let k = known.loop-inserts.inserts in
+    let m = known.removes.result in
+    let a = known.reach-a.result in
+    let sum : k + m ≡ total = omega only (known.removes.is, known.len-2.ensures.value,
+      known.loop-inserts-test.is, known.len.ensures.value) in
+    (λ all is. elim known.after-if-a-len.branch [
+      | inl way ↦
+          let same : k ≡ all = grind only (is, way.found-is) in
+          let found =
+            found-all eq old new k m a known.reach-a.ensures.value
+              (omega only (way.if-a-len.is, known.len-then-removes-len.ensures.value))
+              (omega only (way.if-inserts-len-then-a-len.is, way.len-then-a-len.ensures.value)) in
+          subst (λ n. IsFound eq old new total n) same
+            (subst (λ n. IsFound eq old new n k) sum found)
+      | inr way ↦ known.loop-inserts.invariant.2 all (sym way.found-is ∙ is)
+    ],
+      λ is even. elim known.after-if-a-len.branch [
+        | inl way ↦ absurd (grind only (is, way.found-is))
+        | inr way ↦
+            still-missing eq old new k m a total known.reach-a.ensures.value sum
+              (λ all-old all-new. elim way.not-then-a-len.branch [
+                | inl miss ↦
+                    miss.if-a-len.is
+                      (omega only (all-old, known.len-then-removes-len.ensures.value))
+                | inr miss ↦
+                    miss.if-inserts-len-then-a-len.is
+                      (omega only (all-new, miss.len-then-a-len.ensures.value))
+              ])
+              even
+      ])
+
+pub diff-next_row-loop-inserts-preserved : diff-next_row-loop-inserts-preserved-goal {𝓁}
+diff-next_row-loop-inserts-preserved generics known =
+    let eq = generics.T-PartialEq.eq in
+    let old = known.args.old.now in
+    let new = known.args.new.now in
+    let total = length known.args.table.now in
+    let k = known.loop-inserts.inserts in
+    let m = known.removes.result in
+    let row = known.loop-inserts.row in
+    let before = known.loop-inserts.invariant in
+    let next : known.inserts.result ≡ suc k = omega only known.inserts.is in
+    let inside : k ≤ total = omega only (known.loop-inserts-test.is, known.len.ensures.value) in
+    let sum : k + m ≡ total = omega only (known.removes.is, known.len-2.ensures.value, inside) in
+    let more : known.inserts.result ≤ suc total = omega only (next, inside) in
+    elim known.after-if-inserts-len.branch [
+      | inl way ↦
+          let a = way.reach-a.result in
+          let same : (n : ℕ) → k + n ≡ total → m ≡ n = λ n it. omega only (it, sum) in
+          let is = entry-added eq old new total k a row before.1 λ n it _ _.
+            subst (λ n. Reaches eq old new k n a) (same n it) way.reach-a.ensures.value in
+          (more,
+            row-moved eq old new total (suc k) _ (row ++ [ a ]) _ is next
+              (way.row-is ∙ way.push.ensures.value),
+            λ all it. way.prove.0 all (sym way.found-is ∙ it),
+            λ it.
+              let here = sym way.found-is ∙ it in
+              let missing = before.3 (elim way.after-if-a-len.branch [
+                | inl hit ↦ absurd (grind only (here, hit.found-is))
+                | inr miss ↦ sym miss.found-is ∙ here
+              ]) in
+              subst (λ n. IsMissing eq old new total n) (sym next)
+                (one-missing eq old new total k missing
+                  λ n it _ _ even. way.prove.1 here (omega only (even, same n it))))
+      | inr way ↦
+          let out : (n : ℕ) → k + n ≡ total → k ≤ length new → n ≤ length old → ⊥ =
+            λ n it few-i few-r. elim way.not-then-inserts-len.branch [
+              | inl miss ↦ omega only (miss.if-inserts-len.is, known.len-3.ensures.value, few-i)
+              | inr miss ↦
+                  omega only (miss.if-removes-len.is, miss.len-then-inserts-len.ensures.value,
+                    few-r, it, sum)
+            ] in
+          let is =
+            entry-added eq old new total k 0 row before.1
+              λ n it few-i few-r. absurd (out n it few-i few-r) in
+          (more,
+            row-moved eq old new total (suc k) _ (row ++ [ 0 ]) _ is next
+              (way.row-is ∙ way.push-else-inserts-len.ensures.value),
+            λ all it. before.2 all (sym way.found-is ∙ it),
+            λ it.
+              subst (λ n. IsMissing eq old new total n) (sym next)
+                (one-missing eq old new total k (before.3 (sym way.found-is ∙ it))
+                  λ n it few-i few-r _. absurd (out n it few-i few-r)))
+    ]
+
+-- ---- All rows
+
+pub diff-search-returns-in-Some-clause-rows : diff-search-returns-in-Some-clause-rows-goal {𝓁}
+diff-search-returns-in-Some-clause-rows generics known =
+    subst (λ rows. AreRows generics.T-PartialEq.eq known.args.old.now known.args.new.now rows)
+      (sym known.push.ensures.value)
+      (row-added generics.T-PartialEq.eq known.args.old.now known.args.new.now
+        known.loop-found.table known.next_row-row.result.0 known.loop-found.invariant.0
+        known.next_row-row.ensures.row)
+
+pub diff-search-loop-found-preserved : diff-search-loop-found-preserved-goal {𝓁}
+diff-search-loop-found-preserved generics known =
+    let eq = generics.T-PartialEq.eq in
+    let old = known.args.old.now in
+    let new = known.args.new.now in
+    let table = known.loop-found.table in
+    let row = known.next_row-row.result.0 in
+    let before = known.loop-found.invariant in
+    (subst (λ rows. AreRows eq old new rows) (sym known.push.ensures.value)
+        (row-added eq old new table row before.0 known.next_row-row.ensures.row),
+      omega only
+        (all-missing eq old new (length table) before.1
+            (known.next_row-row.ensures.missing known.in-None.is),
+          length-end table row, ap length known.push.ensures.value))
+
+pub diff-search-loop-found-smaller : diff-search-loop-found-smaller-goal {𝓁}
+diff-search-loop-found-smaller generics known =
+    let table = known.loop-found.table in
+    omega only (length-end table known.next_row-row.result.0, ap length known.push.ensures.value,
+      known.loop-found.invariant.1,
+      most generics.T-PartialEq.eq known.args.old.now known.args.new.now)
+
+-- ---- The walk
+
+pub diff-diff-prove : diff-diff-prove-goal {𝓁}
+diff-diff-prove generics known =
+    let eq = generics.T-PartialEq.eq in
+    let old = known.args.old.now in
+    let new = known.args.new.now in
+    let at = known.loop-i in
+    moved eq old new (at.edits ++ [ keep ]) _ (suc at.i) (suc at.j) at.inserts at.removes _ _ _ _
+      (walk-keep eq old new at.edits at.i at.j at.inserts at.removes known.element-old.value
+        known.element-new.value at.invariant
+        (omega only (known.if-i-len-then-j-len.is, known.len-then-j-len.ensures.value))
+        (omega only (known.if-j-len-then-i-len.is, known.len-then-i-len.ensures.value))
+        known.element-old.is known.element-new.is (sym known.eq.ensures.value ∙ known.if-eq.is))
+      known.push.ensures.value (omega only known.i.is) (omega only known.j.is) refl refl
+
+pub diff-diff-prove-then-len-deref : diff-diff-prove-then-len-deref-goal {𝓁}
+diff-diff-prove-then-len-deref generics known =
+    let eq = generics.T-PartialEq.eq in
+    let old = known.args.old.now in
+    let new = known.args.new.now in
+    let at = known.loop-i in
+    let m = at.removes - 1 in
+    let one : at.removes ≡ suc m = omega only known.if-removes-gt0.is in
+    let left = few-left eq old new at.edits at.i at.j at.inserts at.removes at.invariant in
+    let index : (at.inserts + at.removes) - 1 ≡ at.inserts + m = omega only one in
+    let reaches =
+      entry eq old new known.search-table.result.0 known.element-value.value at.inserts m
+        known.element-value-2.value known.search-table.ensures.rows
+        (grind only (known.element-value.is, known.deref.ensures.value, index))
+        (grind only (known.element-value-2.is, known.deref-then-removes-gt0.ensures.value))
+        (omega only left.0) (omega only (left.1, one)) in
+    moved eq old new (at.edits ++ [ remove ]) _ (suc at.i) at.j at.inserts m _ _ _ _
+      (walk-remove eq old new at.edits at.i at.j at.inserts m known.element-value-2.value
+        (subst (λ n. Walks eq old new at.edits at.i at.j at.inserts n) one at.invariant)
+        (omega only (left.1, one)) reaches
+        (omega only (known.if-len-deref.is, known.len-then-removes-gt0.ensures.value)))
+      known.push-then-len-deref.ensures.value (omega only known.i.is) refl refl known.removes-2.is
+
+pub diff-diff-prove-else-removes-gt0 : diff-diff-prove-else-removes-gt0-goal {𝓁}
+diff-diff-prove-else-removes-gt0 generics known =
+    let eq = generics.T-PartialEq.eq in
+    let old = known.args.old.now in
+    let new = known.args.new.now in
+    let at = known.loop-i in
+    let left = few-left eq old new at.edits at.i at.j at.inserts at.removes at.invariant in
+    must-insert eq old new at.edits at.i at.j at.inserts at.removes at.invariant
+      (elim known.after-if-i-len-2.branch [
+        | inl way ↦ inl (omega only (way.if-i-len.is, known.len-2.ensures.value))
+        | inr way ↦ inr (omega only (way.if-j-len.is, way.len-else-i-len.ensures.value))
+      ])
+      (λ x y more-old more-new at-x at-y. elim known.not-then-i-len-then-j-len.branch [
+        | inl way ↦
+            absurd (
+              omega only (way.if-i-len-then-j-len.is, known.len-then-j-len.ensures.value, more-old))
+        | inr (inl way) ↦
+            absurd
+              (omega only (way.if-j-len-then-i-len.is, way.len-then-i-len.ensures.value, more-new))
+        | inr (inr way) ↦
+            grind only (at-x, at-y, way.element-old.is, way.element-new.is, way.eq.ensures.value,
+              way.if-eq.is)
+      ])
+      (elim known.not-then-removes-gt0.branch [
+        | inl way ↦ inl (omega only way.if-removes-gt0.is)
+        | inr way ↦
+            let m = at.removes - 1 in
+            let index : (at.inserts + at.removes) - 1 ≡ at.inserts + m =
+              omega only way.if-removes-gt0.is in
+            inr (way.element-value-2.value,
+              entry eq old new known.search-table.result.0 way.element-value.value at.inserts m
+                way.element-value-2.value known.search-table.ensures.rows
+                (grind only (way.element-value.is, way.deref.ensures.value, index))
+                (grind only (way.element-value-2.is, way.deref-then-removes-gt0.ensures.value))
+                (omega only left.0) (omega only left.1),
+              omega only (way.if-len-deref.is, way.len-then-removes-gt0.ensures.value))
+      ])
+
+pub diff-diff-prove-else-removes-gt0-2 : diff-diff-prove-else-removes-gt0-2-goal {𝓁}
+diff-diff-prove-else-removes-gt0-2 generics known =
+    let eq = generics.T-PartialEq.eq in
+    let old = known.args.old.now in
+    let new = known.args.new.now in
+    let at = known.loop-i in
+    moved eq old new (at.edits ++ [ insert ]) _ at.i (suc at.j) (at.inserts - 1) at.removes _ _ _ _
+      (walk-insert eq old new at.edits at.i at.j at.inserts at.removes at.invariant
+        known.prove-else-removes-gt0)
+      known.push-else-removes-gt0.ensures.value refl (omega only known.j.is) known.inserts.is refl
+
+pub diff-diff-returns-clause-fits : diff-diff-returns-clause-fits-goal {𝓁}
+diff-diff-returns-clause-fits generics known =
+    let at = known.loop-i in
+    (walk-done generics.T-PartialEq.eq known.args.old.now known.args.new.now at.edits at.i at.j
+      at.inserts at.removes at.invariant (omega only (known.if-i-len.is, known.len-2.ensures.value))
+      (omega only (known.if-j-len.is, known.len-else-i-len.ensures.value))).0
+
+pub diff-diff-returns-clause-shortest : diff-diff-returns-clause-shortest-goal {𝓁}
+diff-diff-returns-clause-shortest generics known = λ other fits.
+    let eq = generics.T-PartialEq.eq in
+    let old = known.args.old.now in
+    let new = known.args.new.now in
+    let at = known.loop-i in
+    let done =
+      walk-done eq old new at.edits at.i at.j at.inserts at.removes at.invariant
+        (omega only (known.if-i-len.is, known.len-2.ensures.value))
+        (omega only (known.if-j-len.is, known.len-else-i-len.ensures.value)) in
+    omega only (done.1, fewest eq other old new fits)
