@@ -17,7 +17,7 @@ diff(&old_lines, &new_lines); // for elements of any type with ==
 | `fits` | The steps go through both lists from the start to the end. `Keep` is only for elements that are equal by their own `==`, so the steps turn the old list into the new one |
 | `shortest` | No other steps that fit have fewer changes |
 
-It also ends, doesn't panic, and needs nothing from its caller: no number in it overflows, however long the lists are. If memory runs out, the program ends.
+It also ends and doesn't panic, if the elements' own `==` and `!=` do neither run forever nor panic. It needs nothing else from its caller: no number in it overflows, however long the lists are. If memory runs out, the program ends.
 
 It is the algorithm of [Eugene W. Myers](https://doi.org/10.1007/BF01840446), without the variant that needs only linear memory. The time grows with the length of both lists times the number of changes, and the memory with the square of that number. So it suits texts that have much in common, and two files with 10,000 different lines take some gigabytes.
 

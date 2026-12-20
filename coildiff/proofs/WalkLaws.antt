@@ -98,7 +98,7 @@ mod _ {A : Type 0} (eq : A → A → Bool) (old new : List A) where
       → IsFound eq old new (k + m) k
   found-all k m a (inside, only) all-old all-new =
       let here = (only (length old) (length new) omega omega omega).1 (omega only all-old) in
-      (m, refl, omega, omega only (here, whole))
+      (m, refl, omega, omega only (here, whole), omega only (inside, all-new), omega only inside)
 
   pub still-missing : (k m a total : ℕ)
       → Reaches eq old new k m a

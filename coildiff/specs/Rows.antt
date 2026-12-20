@@ -106,6 +106,8 @@ mod _ {A : Type 0} where
       (removes : ℕ) × (inserts + removes ≡ total)
       × Balances old new inserts removes
       × (distance eq old new ≤ total)
+      × (inserts ≤ length new)
+      × (removes ≤ length old)
 
   -- They aren't enough with fewer than `count` insertions.
   abbrev pub IsMissing : (eq : A → A → Bool) (old new : List A) (total count : ℕ) → Type 0
